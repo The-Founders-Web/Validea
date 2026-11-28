@@ -36,12 +36,13 @@ frontend/
 
 ### 1. Configure and start the backend
 
-Create `backend/.env` with a MongoDB connection string and a private JWT secret:
+Copy the backend environment template and replace the JWT placeholder with a private random secret:
 
-```dotenv
-MONGO_URI=mongodb://127.0.0.1:27017
-JWT_SECRET=replace-with-a-long-random-secret
+```sh
+cp backend/.env.example backend/.env
 ```
+
+Set `MONGO_URI` to your MongoDB connection string and keep `JWT_SECRET` private. The example uses a local MongoDB instance.
 
 The backend uses the `validea` database and listens on port `3000`.
 
