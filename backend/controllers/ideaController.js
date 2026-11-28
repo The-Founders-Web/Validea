@@ -1,85 +1,197 @@
+import mongoose from 'mongoose';
 import ideaModel from '../models/ideaModel.js';
+import { applyVote } from '../utils/ideaVotes.js';
 
-// Create a new idea
-export const createIdea = async (req, res) => {
-    try {
-        const { title, description, userId } = req.body;
+function serializeIdea(idea, userId) {
+    const result = idea.toObject();
+    const vote = result.votes?.find((entry) => String(entry.user) === String(userId))?.value;
 
-        // Check if the idea already exists
-        const existingIdea = await ideaModel.findOne({ title });
-        if (existingIdea) {
-            return res.status(400).json({ message: 'Idea already exists' });
+    delete result.votes;
+    result.myVote = vote === 1 ? 'up' : vote === -1 ? 'down' : null;
+    return result;
+}
+
+function readIdeaFields(body, partial = false) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return { error: 'An idea title and description are required' };
+    }
+
+    const updates = {};
+    for (const field of ['title', 'description']) {
+        if (partial && !Object.hasOwn(body, field)) continue;
+
+        const value = typeof body[field] === 'string' ? body[field].trim() : '';
+        const maxLength = field === 'title' ? 120 : 2000;
+        if (!value || value.length > maxLength) {
+            return { error: `${field === 'title' ? 'Title' : 'Description'} must be between 1 and ${maxLength} characters` };
         }
+        updates[field] = value;
+    }
 
-        // Create a new idea
-        const newIdea = new ideaModel({ title, description, user: userId });
-        await newIdea.save();
-        
-        res.status(201).json({ message: 'Idea created successfully', idea: newIdea });
-    } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+    if (!Object.keys(updates).length) {
+        return { error: 'Provide a title or description to update' };
+    }
+
+    return { updates };
+}
+
+async function findOwnedIdea(id, userId, res) {
+    if (!mongoose.isValidObjectId(id)) {
+        res.status(400).json({ message: 'Invalid idea ID' });
+        return null;
+    }
+
+    const idea = await ideaModel.findById(id).select('user');
+    if (!idea) {
+        res.status(404).json({ message: 'Idea not found' });
+        return null;
+    }
+    if (!idea.user?.equals(userId)) {
+        res.status(403).json({ message: 'You can only change your own ideas' });
+        return null;
+    }
+
+    return idea;
+}
+
+function handleServerError(res, error, operation) {
+    if (error.name === 'VersionError') {
+        return res.status(409).json({ message: 'This idea changed while you were updating it. Please try again.' });
+    }
+    if (error.name === 'ValidationError') {
+        return res.status(400).json({ message: 'Please provide a valid title and description' });
+    }
+
+    console.error(`${operation} failed:`, error.message);
+    return res.status(500).json({ message: 'Unable to complete this idea request right now' });
+}
+
+export const createIdea = async (req, res) => {
+    const { updates, error } = readIdeaFields(req.body);
+    if (error) return res.status(400).json({ message: error });
+
+    try {
+        const idea = new ideaModel({ ...updates, user: req.user._id });
+        await idea.save();
+        await idea.populate('user', 'name email');
+        return res.status(201).json({
+            message: 'Idea created successfully',
+            idea: serializeIdea(idea, req.user._id),
+        });
+    } catch (requestError) {
+        return handleServerError(res, requestError, 'Create idea');
     }
 };
 
-// Get an idea by ID
 export const getIdeaById = async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid idea ID' });
+    }
+
     try {
-        const { id } = req.params;
-        const idea = await ideaModel.findById(id).populate('user', 'name email');
+        const idea = await ideaModel
+            .findById(req.params.id)
+            .select('+votes')
+            .populate('user', 'name email');
         if (!idea) {
             return res.status(404).json({ message: 'Idea not found' });
         }
-        res.status(200).json({ idea });
+
+        return res.status(200).json({ idea: serializeIdea(idea, req.user._id) });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return handleServerError(res, error, 'Get idea');
     }
 };
 
-// Get all ideas
 export const getAllIdeas = async (req, res) => {
     try {
-        const ideas = await ideaModel.find().populate('user', 'name email');
-        res.status(200).json({ ideas });
+        const ideas = await ideaModel
+            .find()
+            .select('+votes')
+            .populate('user', 'name email')
+            .sort({ updatedAt: -1 });
+
+        return res.status(200).json({
+            ideas: ideas.map((idea) => serializeIdea(idea, req.user._id)),
+        });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return handleServerError(res, error, 'List ideas');
     }
 };
 
-// Update an idea by ID
 export const updateIdeaById = async (req, res) => {
     try {
-        const { id } = req.params;
-        const { title, description } = req.body;
+        const existingIdea = await findOwnedIdea(req.params.id, req.user._id, res);
+        if (!existingIdea) return;
 
-        const updatedIdea = await ideaModel.findByIdAndUpdate(
-            id,
-            { title, description },
-            { new: true }
-        );
+        const { updates, error } = readIdeaFields(req.body, true);
+        if (error) return res.status(400).json({ message: error });
 
-        if (!updatedIdea) {
+        const idea = await ideaModel
+            .findOneAndUpdate(
+                { _id: req.params.id, user: req.user._id },
+                { $set: updates },
+                { new: true, runValidators: true },
+            )
+            .select('+votes')
+            .populate('user', 'name email');
+
+        if (!idea) {
             return res.status(404).json({ message: 'Idea not found' });
         }
 
-        res.status(200).json({ message: 'Idea updated successfully', idea: updatedIdea });
+        return res.status(200).json({
+            message: 'Idea updated successfully',
+            idea: serializeIdea(idea, req.user._id),
+        });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return handleServerError(res, error, 'Update idea');
     }
 };
 
-// Delete an idea by ID
 export const deleteIdeaById = async (req, res) => {
     try {
-        const { id } = req.params;
+        const existingIdea = await findOwnedIdea(req.params.id, req.user._id, res);
+        if (!existingIdea) return;
 
-        const deletedIdea = await ideaModel.findByIdAndDelete(id);
-
+        const deletedIdea = await ideaModel.findOneAndDelete({
+            _id: req.params.id,
+            user: req.user._id,
+        });
         if (!deletedIdea) {
             return res.status(404).json({ message: 'Idea not found' });
         }
 
-        res.status(200).json({ message: 'Idea deleted successfully' });
+        return res.status(200).json({ message: 'Idea deleted successfully' });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return handleServerError(res, error, 'Delete idea');
+    }
+};
+
+export const voteOnIdea = async (req, res) => {
+    const value = req.body?.vote === 'up' ? 1 : req.body?.vote === 'down' ? -1 : null;
+    if (value === null) {
+        return res.status(400).json({ message: 'Vote must be either "up" or "down"' });
+    }
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid idea ID' });
+    }
+
+    try {
+        const idea = await ideaModel.findById(req.params.id).select('+votes');
+        if (!idea) {
+            return res.status(404).json({ message: 'Idea not found' });
+        }
+
+        const userId = req.user._id;
+        applyVote(idea, userId, value);
+        await idea.save();
+        await idea.populate('user', 'name email');
+        return res.status(200).json({
+            message: 'Vote saved successfully',
+            idea: serializeIdea(idea, userId),
+        });
+    } catch (error) {
+        return handleServerError(res, error, 'Vote on idea');
     }
 };

@@ -1,86 +1,118 @@
 import jsonwebtoken from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import User from './models/userModel.js';
 
 export const generateToken = (user) => {
-    const payload = {
-        userId: user._id,
-        email: user.email,
-    };
+    if (!process.env.JWT_SECRET) {
+        throw new Error('JWT_SECRET is not configured');
+    }
 
-    const token = jsonwebtoken.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' });
-    return token;
+    return jsonwebtoken.sign(
+        { userId: user._id, email: user.email },
+        process.env.JWT_SECRET,
+        { expiresIn: '7d' },
+    );
+};
+
+function isValidEmail(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 export const loginUser = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+        const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-        // Find the user by email
-        const user = await User.findOne({ email });
-        if (!user) {
-            return res.status(404).json({ message: 'User not found' });
+        if (!isValidEmail(email) || !password) {
+            return res.status(400).json({ message: 'A valid email and password are required' });
         }
-        
-        // Check if the password is correct
-        const isPasswordValid = await user.comparePassword(password);
-        if (!isPasswordValid) {
-            return res.status(401).json({ message: 'Invalid password' });
-        }
-        
-        req.user = user;
 
-        // Generate a JWT token
+        const user = await User.findOne({ email }).select('+password');
+        if (!user || !(await user.comparePassword(password))) {
+            return res.status(401).json({ message: 'Invalid email or password' });
+        }
+
         const token = generateToken(user);
         return res.status(200).json({ message: 'Login successful', token });
     } catch (error) {
-        return res.status(500).json({ message: 'Server error', error: error.message });
+        console.error('Login failed:', error.message);
+        return res.status(500).json({ message: 'Unable to sign in right now' });
     }
-}
+};
 
-// Signup route controller
 export const signupUser = async (req, res) => {
     try {
-        const { name, email, password, age, location, gender } = req.body;
+        const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+        const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+        const password = typeof req.body?.password === 'string' ? req.body.password : '';
+        const age = Number(req.body?.age);
+        const location = typeof req.body?.location === 'string' ? req.body.location.trim() : '';
+        const gender = typeof req.body?.gender === 'string' ? req.body.gender.trim() : '';
 
-        // Check if the user already exists
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({ message: 'User already exists' });
+        if (
+            !name ||
+            name.length > 80 ||
+            !isValidEmail(email) ||
+            password.length < 6 ||
+            !Number.isInteger(age) ||
+            age < 1 ||
+            age > 120 ||
+            !location ||
+            location.length > 120 ||
+            !gender
+        ) {
+            return res.status(400).json({ message: 'Please provide valid account details' });
         }
 
-        // Create a new user
+        const existingUser = await User.findOne({ email }).select('_id');
+        if (existingUser) {
+            return res.status(409).json({ message: 'An account with this email already exists' });
+        }
+
         const newUser = new User({ name, email, password, age, location, gender });
         await newUser.save();
 
-        req.user = newUser;
-
-        // Generate a JWT token for the new user
         const token = generateToken(newUser);
         return res.status(201).json({ message: 'User created successfully', token });
     } catch (error) {
-        return res.status(500).json({ message: 'Server error', error: error.message });
+        if (error.code === 11000) {
+            return res.status(409).json({ message: 'An account with this email already exists' });
+        }
+        if (error.name === 'ValidationError') {
+            return res.status(400).json({ message: 'Please provide valid account details' });
+        }
+
+        console.error('Signup failed:', error.message);
+        return res.status(500).json({ message: 'Unable to create your account right now' });
     }
-}
-
-
-// Middleware to authenticate the token
+};
 
 export const authenticate = async (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1]; // Bearer token is expected in the format "Bearer <token>"
+    const bearerMatch = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i);
+    if (!bearerMatch) {
+        return res.status(401).json({ message: 'A bearer access token is required' });
+    }
 
-    if (!token) {
-        return res.status(401).json({ message: 'Unauthorized: Access token is missing' });
+    if (!process.env.JWT_SECRET) {
+        return next(new Error('JWT_SECRET is not configured'));
     }
+
+    let decoded;
     try {
-        const decoded = jsonwebtoken.verify(token, process.env.JWT_SECRET);
-        const user = await User.findById(decoded.userId);
-        if (!user) {
-            return res.status(401).json({ message: 'Unauthorized: User not found' });
-        }
-        req.user = user;
-        next();
-    } catch (error) {
-        return res.status(401).json({ message: 'Unauthorized: Invalid token' });
+        decoded = jsonwebtoken.verify(bearerMatch[1], process.env.JWT_SECRET);
+    } catch {
+        return res.status(401).json({ message: 'Invalid or expired access token' });
     }
-}
+
+    if (!mongoose.isValidObjectId(decoded.userId)) {
+        return res.status(401).json({ message: 'Invalid or expired access token' });
+    }
+
+    const user = await User.findById(decoded.userId).select('-password');
+    if (!user) {
+        return res.status(401).json({ message: 'User account is no longer available' });
+    }
+
+    req.user = user;
+    return next();
+};

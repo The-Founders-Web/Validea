@@ -1,5 +1,5 @@
 import express from "express";
-import { createIdea, getIdeaById, getAllIdeas, updateIdeaById, deleteIdeaById } from "../controllers/ideaController.js";
+import { createIdea, getIdeaById, getAllIdeas, updateIdeaById, deleteIdeaById, voteOnIdea } from "../controllers/ideaController.js";
 import { authenticate } from "../authenticate.js";
 
 const router = express.Router();
@@ -9,6 +9,9 @@ router.post("/create", authenticate, createIdea);
 
 // Get all ideas
 router.get("/all", authenticate, getAllIdeas);
+
+// Vote on an idea; voting the same way again removes the vote
+router.post("/:id/vote", authenticate, voteOnIdea);
 
 // Update an idea by ID
 router.put("/:id", authenticate, updateIdeaById);
