@@ -1,7 +1,6 @@
 import jsonwebtoken from 'jsonwebtoken';
 import User from './models/userModel.js';
 
-
 export const generateToken = (user) => {
     const payload = {
         userId: user._id,
@@ -28,9 +27,36 @@ export const loginUser = async (req, res) => {
             return res.status(401).json({ message: 'Invalid password' });
         }
         
+        req.user = user;
+
         // Generate a JWT token
         const token = generateToken(user);
         return res.status(200).json({ message: 'Login successful', token });
+    } catch (error) {
+        return res.status(500).json({ message: 'Server error', error: error.message });
+    }
+}
+
+// Signup route controller
+export const signupUser = async (req, res) => {
+    try {
+        const { name, email, password, age, location, gender } = req.body;
+
+        // Check if the user already exists
+        const existingUser = await User.findOne({ email });
+        if (existingUser) {
+            return res.status(400).json({ message: 'User already exists' });
+        }
+
+        // Create a new user
+        const newUser = new User({ name, email, password, age, location, gender });
+        await newUser.save();
+
+        req.user = newUser;
+
+        // Generate a JWT token for the new user
+        const token = generateToken(newUser);
+        return res.status(201).json({ message: 'User created successfully', token });
     } catch (error) {
         return res.status(500).json({ message: 'Server error', error: error.message });
     }
