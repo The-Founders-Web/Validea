@@ -1,6 +1,6 @@
-import authenticate from "../middleware/authenticate.js";
 import express from "express";
 import { createIdea, getIdeaById, getAllIdeas, updateIdeaById, deleteIdeaById } from "../controllers/ideaController.js";
+import { authenticate } from "../authenticate.js";
 
 const router = express.Router();
 

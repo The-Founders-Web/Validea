@@ -1,5 +1,5 @@
 import jsonwebtoken from 'jsonwebtoken';
-import { User } from '../models/user.js';
+import User from './models/userModel.js';
 
 
 export const generateToken = (user) => {
@@ -39,7 +39,7 @@ export const loginUser = async (req, res) => {
 
 // Middleware to authenticate the token
 
-export const authenticateToken = async (req, res, next) => {
+export const authenticate = async (req, res, next) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1]; // Bearer token is expected in the format "Bearer <token>"
 

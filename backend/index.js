@@ -16,6 +16,9 @@ connectDB();
 app.use(cors());
 app.use(express.json());
 
+import ideaRoutes from './routes/idea.js';
+import authRoutes from './routes/auth.js';
+
 
 
 

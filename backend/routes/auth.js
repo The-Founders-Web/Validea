@@ -1,8 +1,6 @@
-import authenticate from "../middleware/authenticate.js";
 import express from "express";
 import { createUser, getUserByEmail } from "../controllers/userController.js";
-import { generateToken } from "../authenticate.js";
-import { loginUser } from "../authenticate.js";
+import { authenticate, loginUser } from "../authenticate.js";
 
 const router = express.Router();
 
