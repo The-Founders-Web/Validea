@@ -29,6 +29,7 @@ const iconPaths = {
   plus: 'M12 5v14M5 12h14',
   search: 'm20 20-4.3-4.3M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0z',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  chart: 'M4 19V5m0 14h17M8 15l4-4 3 2 5-6',
   user: 'M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z',
   arrow: 'M7 17 17 7M7 7h10v10',
   logout: 'M10 17l5-5-5-5M15 12H3M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6',
@@ -83,6 +84,9 @@ function App() {
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState(null)
+  const [dashboard, setDashboard] = useState(null)
+  const [dashboardLoading, setDashboardLoading] = useState(false)
+  const [dashboardError, setDashboardError] = useState('')
 
   function showNotice(message, type = 'success') {
     setNotice(message)
@@ -140,6 +144,20 @@ function App() {
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
   }, [dialog])
+
+  async function openDashboard() {
+    setFilter('analytics')
+    setDashboardLoading(true)
+    setDashboardError('')
+    try {
+      const payload = await request('/ideas/analytics/mine', { token })
+      setDashboard(payload.stats)
+    } catch (error) {
+      setDashboardError(error.message)
+    } finally {
+      setDashboardLoading(false)
+    }
+  }
 
   const ownIdeas = useMemo(
     () => ideas.filter((idea) => (idea.user?._id || idea.user) === (user?._id || user?.id)),
@@ -236,6 +254,28 @@ function App() {
     }
   }
 
+  async function openIdeaStats(idea) {
+    setDialog({ type: 'stats', loading: true })
+    try {
+      const payload = await request(`/ideas/${idea._id}/stats`, { token })
+      setDialog({ type: 'stats', stats: payload.stats })
+    } catch (error) {
+      setDialog(null)
+      showNotice(error.message, 'error')
+    }
+  }
+
+  async function openCommunityStats() {
+    setDialog({ type: 'stats', loading: true, community: true })
+    try {
+      const payload = await request('/ideas/analytics/community', { token })
+      setDialog({ type: 'stats', stats: payload.stats, community: true })
+    } catch (error) {
+      setDialog(null)
+      showNotice(error.message, 'error')
+    }
+  }
+
   if (!sessionReady) {
     return (
       <main className="loading-screen">
@@ -269,6 +309,10 @@ function App() {
             <span>My ideas</span>
             <span className="nav-count">{ownIdeas.length}</span>
           </button>
+          <button className={`nav-item ${filter === 'analytics' ? 'is-active' : ''}`} onClick={openDashboard}>
+            <Icon name="chart" />
+            <span>Analytics</span>
+          </button>
         </nav>
 
         <div className="sidebar-note">
@@ -291,7 +335,7 @@ function App() {
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{filter === 'mine' ? 'My ideas' : 'All ideas'}</strong></div>
+          <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{filter === 'analytics' ? 'Analytics' : filter === 'mine' ? 'My ideas' : 'All ideas'}</strong></div>
           <div className="topbar-right">
             <span className="topbar-date">{new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>
             <div className="avatar avatar-small">{getInitials(user?.name)}</div>
@@ -301,9 +345,9 @@ function App() {
         <section className="content-wrap">
           <div className="welcome-row">
             <div>
-              <p className="eyebrow"><span className="eyebrow-dot" /> YOUR IDEA SPACE</p>
-              <h1>A place for <span>what’s next.</span></h1>
-              <p className="welcome-subtitle">Catch your thoughts, shape them into something real.</p>
+              <p className="eyebrow"><span className="eyebrow-dot" /> {filter === 'analytics' ? 'YOUR IDEA ANALYTICS' : 'YOUR IDEA SPACE'}</p>
+              <h1>{filter === 'analytics' ? <>Your ideas, <span>at a glance.</span></> : <>A place for <span>what’s next.</span></>}</h1>
+              <p className="welcome-subtitle">{filter === 'analytics' ? 'See how the community is responding to your ideas.' : 'Catch your thoughts, shape them into something real.'}</p>
             </div>
             <button className="button button-primary" onClick={() => setDialog({ type: 'editor' })}>
               <Icon name="plus" size={18} />
@@ -311,25 +355,27 @@ function App() {
             </button>
           </div>
 
-          <div className="stats-row" aria-label="Idea statistics">
-            <div className="stat-card">
-              <span className="stat-label">Ideas in the space</span>
-              <strong>{ideas.length.toString().padStart(2, '0')}</strong>
-              <span className="stat-foot"><span className="stat-spark">✳</span> A growing collection</span>
+          {filter !== 'analytics' && (
+            <div className="stats-row" aria-label="Idea statistics">
+              <div className="stat-card">
+                <span className="stat-label">Ideas in the space</span>
+                <strong>{ideas.length.toString().padStart(2, '0')}</strong>
+                <span className="stat-foot"><span className="stat-spark">✳</span> A growing collection</span>
+              </div>
+              <div className="stat-card">
+                <span className="stat-label">Created by you</span>
+                <strong>{ownIdeas.length.toString().padStart(2, '0')}</strong>
+                <span className="stat-foot"><span className="stat-spark">✳</span> Your ideas, your way</span>
+              </div>
+              <div className="stat-card stat-card-accent">
+                <span className="stat-label">Your next idea</span>
+                <strong className="stat-quote">“What if…?”</strong>
+                <span className="stat-foot">It only takes one to begin.</span>
+                <span className="stat-orbit orbit-one" />
+                <span className="stat-orbit orbit-two" />
+              </div>
             </div>
-            <div className="stat-card">
-              <span className="stat-label">Created by you</span>
-              <strong>{ownIdeas.length.toString().padStart(2, '0')}</strong>
-              <span className="stat-foot"><span className="stat-spark">✳</span> Your ideas, your way</span>
-            </div>
-            <div className="stat-card stat-card-accent">
-              <span className="stat-label">Your next idea</span>
-              <strong className="stat-quote">“What if…?”</strong>
-              <span className="stat-foot">It only takes one to begin.</span>
-              <span className="stat-orbit orbit-one" />
-              <span className="stat-orbit orbit-two" />
-            </div>
-          </div>
+          )}
 
           {notice && (
             <div className={`notice ${noticeType === 'error' ? 'notice-error' : ''}`} role={noticeType === 'error' ? 'alert' : 'status'}>
@@ -338,23 +384,32 @@ function App() {
             </div>
           )}
 
-          <section className="ideas-section">
+          {filter === 'analytics' ? (
+            <StatsDashboard stats={dashboard} loading={dashboardLoading} error={dashboardError} dashboard onOpenIdea={openIdeaStats} />
+          ) : <section className="ideas-section">
             <div className="section-heading">
               <div>
                 <h2>{filter === 'mine' ? 'Your ideas' : 'The idea board'} <span className="heading-count">{visibleIdeas.length}</span></h2>
                 <p>{filter === 'mine' ? 'All the thoughts you’ve saved so far.' : 'A little inspiration from everyone.'}</p>
               </div>
-              <label className="search-field">
-                <Icon name="search" size={17} />
-                <input
-                  type="search"
-                  placeholder="Find an idea..."
-                  aria-label="Search ideas"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-                {search && <button onClick={() => setSearch('')} aria-label="Clear search"><Icon name="close" size={14} /></button>}
-              </label>
+              <div className="section-tools">
+                {filter === 'all' && (
+                  <button className="button button-secondary community-stats-button" onClick={openCommunityStats}>
+                    <Icon name="chart" size={15} /> Community stats
+                  </button>
+                )}
+                <label className="search-field">
+                  <Icon name="search" size={17} />
+                  <input
+                    type="search"
+                    placeholder="Find an idea..."
+                    aria-label="Search ideas"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                  {search && <button onClick={() => setSearch('')} aria-label="Clear search"><Icon name="close" size={14} /></button>}
+                </label>
+              </div>
             </div>
 
             {visibleIdeas.length > 0 ? (
@@ -394,7 +449,7 @@ function App() {
                 )}
               </div>
             )}
-          </section>
+          </section>}
 
           <footer className="page-footer"><span>Made for the ideas you haven’t had yet.</span><span>VALIDEA <span className="brand-period">✳</span></span></footer>
         </section>
@@ -415,7 +470,17 @@ function App() {
           onEdit={(idea) => setDialog({ type: 'editor', idea })}
           onDelete={deleteIdea}
           onVote={castVote}
+          onStats={openIdeaStats}
           currentUserId={user?._id || user?.id}
+        />
+      )}
+      {dialog?.type === 'stats' && (
+        <StatsDialog
+          stats={dialog.stats}
+          loading={dialog.loading}
+          community={dialog.community}
+          onOpenIdea={openIdeaStats}
+          onClose={() => setDialog(null)}
         />
       )}
     </div>
@@ -522,7 +587,9 @@ function AuthScreen({ notice, onDismiss, onSubmit }) {
             </button>
           </form>
 
-          <p className="auth-legal">By continuing, you agree to keep dreaming up good things.</p>
+          <p className="auth-legal">{isSignup
+            ? 'Your age, location, and gender may appear in aggregated idea statistics. Individual voter profiles are never shown.'
+            : 'By continuing, you agree to keep dreaming up good things.'}</p>
         </div>
         <div className="auth-right-footer"><span>VALIDEA © 2025</span><span>THINK IT. KEEP IT.</span></div>
       </div>
@@ -623,7 +690,7 @@ function VoteControls({ idea, onVote, compact = false }) {
   )
 }
 
-function IdeaDetail({ idea, loading, onClose, onEdit, onDelete, onVote, currentUserId }) {
+function IdeaDetail({ idea, loading, onClose, onEdit, onDelete, onVote, onStats, currentUserId }) {
   const [errorMessage, setErrorMessage] = useState('')
   const ownerId = idea?.user?._id || idea?.user
   const isOwner = ownerId === currentUserId
@@ -653,6 +720,9 @@ function IdeaDetail({ idea, loading, onClose, onEdit, onDelete, onVote, currentU
               <span><strong>{idea.user?.name || 'Validea member'}</strong><small>Added {formatDate(idea.createdAt)}</small></span>
               {idea.updatedAt && idea.updatedAt !== idea.createdAt && <span className="detail-updated">Updated {formatDate(idea.updatedAt)}</span>}
             </div>
+            <button className="button button-secondary detail-stats-button" onClick={() => onStats(idea)}>
+              <Icon name="chart" size={16} /> View stats
+            </button>
             {errorMessage && <div className="editor-error detail-error" role="alert">{errorMessage}</div>}
             {isOwner && (
               <div className="modal-actions detail-actions">
@@ -662,6 +732,161 @@ function IdeaDetail({ idea, loading, onClose, onEdit, onDelete, onVote, currentU
             )}
           </>
         )}
+      </section>
+    </div>
+  )
+}
+
+function MetricCard({ label, value, note }) {
+  return (
+    <article className="analytics-metric">
+      <span>{label}</span>
+      <strong>{value.toLocaleString()}</strong>
+      <small>{note}</small>
+    </article>
+  )
+}
+
+function VoteDonut({ upvotes, downvotes, totalVotes }) {
+  const upPercent = totalVotes ? Math.round((upvotes / totalVotes) * 100) : 0
+  const chartStyle = totalVotes
+    ? { background: `conic-gradient(#765eb4 0 ${upPercent}%, #e89483 ${upPercent}% 100%)` }
+    : { background: '#efede9' }
+
+  return (
+    <div className="vote-chart">
+      <div className="vote-donut" style={chartStyle} role="img" aria-label={`${upvotes} upvotes and ${downvotes} downvotes`}>
+        <span><strong>{totalVotes}</strong><small>votes</small></span>
+      </div>
+      <div className="vote-legend">
+        <span><i className="legend-up" />Upvotes<strong>{upvotes}</strong></span>
+        <span><i className="legend-down" />Downvotes<strong>{downvotes}</strong></span>
+      </div>
+    </div>
+  )
+}
+
+function DemographicCard({ title, upGroups, downGroups, minimumSampleSize }) {
+  const upCounts = new Map(upGroups.map((group) => [group.label, group.count]))
+  const downCounts = new Map(downGroups.map((group) => [group.label, group.count]))
+  const labels = [...new Set([...upCounts.keys(), ...downCounts.keys()])]
+  const maxCount = Math.max(...[...upCounts.values(), ...downCounts.values()], 1)
+  return (
+    <article className="demographic-card">
+      <h3>{title}</h3>
+      {labels.length ? (
+        <ul>
+          {labels.map((label) => {
+            const upCount = upCounts.get(label) || 0
+            const downCount = downCounts.get(label) || 0
+            return (
+            <li key={label}>
+              <span className="demographic-label">{label}</span>
+              <span className="demographic-split">
+                <i className="demographic-track"><b className="demographic-up-fill" style={{ width: `${(upCount / maxCount) * 100}%` }} /></i>
+                <i className="demographic-track"><b className="demographic-down-fill" style={{ width: `${(downCount / maxCount) * 100}%` }} /></i>
+              </span>
+              <span className="demographic-counts"><b>↑ {upCount}</b><b>↓ {downCount}</b></span>
+            </li>
+            )
+          })}
+        </ul>
+      ) : <p className="analytics-empty-copy">Each vote group needs {minimumSampleSize} voters.</p>}
+    </article>
+  )
+}
+
+function StatsDashboard({ stats, loading, error, dashboard = false, community = false, onOpenIdea }) {
+  if (loading) {
+    return <div className="analytics-state" role="status">Gathering your idea insights…</div>
+  }
+  if (error) {
+    return <div className="analytics-state analytics-error" role="alert">{error}</div>
+  }
+  if (!stats) {
+    return <div className="analytics-state">Analytics aren’t available right now.</div>
+  }
+
+  const showIdeas = dashboard || community
+  const title = dashboard ? 'Your idea portfolio' : community ? 'Community overview' : stats.idea?.title || 'Idea stats'
+  const demographics = stats.demographics
+  const subtitle = dashboard
+    ? `${stats.ideaCount} ${stats.ideaCount === 1 ? 'idea' : 'ideas'} · ${stats.totalVotes} votes from ${stats.uniqueVoters} people`
+    : community ? `${stats.ideaCount} public ideas · ${stats.totalVotes} votes from ${stats.uniqueVoters} people`
+      : stats.isOwner ? 'Your idea performance and community response.' : 'A community snapshot for this public idea.'
+
+  return (
+    <section className="analytics-dashboard" aria-label={dashboard ? 'Your analytics dashboard' : community ? 'Community analytics' : 'Idea analytics'}>
+      <div className="analytics-heading">
+        <div>
+          <p className="eyebrow"><span className="eyebrow-dot" /> {community ? 'PUBLIC COMMUNITY OVERVIEW' : dashboard || stats.isOwner ? 'PRIVATE DASHBOARD' : 'PUBLIC SNAPSHOT'}</p>
+          <h2>{title}</h2>
+          <p>{subtitle}</p>
+        </div>
+      </div>
+
+      <div className="analytics-metrics">
+        <MetricCard label="Total votes" value={stats.totalVotes} note={showIdeas ? 'Across all ideas' : 'Across this idea'} />
+        <MetricCard label="Upvotes" value={stats.upvotes} note="Positive votes" />
+        <MetricCard label="Downvotes" value={stats.downvotes} note="Negative votes" />
+        {showIdeas && <MetricCard label={community ? 'Public ideas' : 'Your ideas'} value={stats.ideaCount} note={community ? 'Ideas on the public board' : 'Ideas you’ve shared'} />}
+      </div>
+
+      <div className="analytics-panels">
+        <article className="analytics-panel vote-panel">
+          <div className="analytics-panel-heading"><h3>Vote sentiment</h3><span>All-time</span></div>
+          <VoteDonut upvotes={stats.upvotes} downvotes={stats.downvotes} totalVotes={stats.totalVotes} />
+        </article>
+        <div className="demographic-panel">
+          <div className="analytics-panel-heading demographic-heading"><h3>Who’s weighing in?</h3></div>
+          {demographics.available ? (
+            <>
+              <div className="demographic-legend"><span><i className="legend-up" /> Upvotes</span><span><i className="legend-down" /> Downvotes</span></div>
+              <div className="demographic-grid">
+                <DemographicCard title="Age" upGroups={demographics.upvotes.ageBands} downGroups={demographics.downvotes.ageBands} minimumSampleSize={demographics.minimumSampleSize} />
+                <DemographicCard title="Location" upGroups={demographics.upvotes.locations} downGroups={demographics.downvotes.locations} minimumSampleSize={demographics.minimumSampleSize} />
+                <DemographicCard title="Gender" upGroups={demographics.upvotes.genders} downGroups={demographics.downvotes.genders} minimumSampleSize={demographics.minimumSampleSize} />
+              </div>
+            </>
+          ) : (
+            <div className="privacy-note">
+              Demographic charts appear after {demographics.minimumSampleSize} unique voters. Each upvote or downvote group needs {demographics.minimumSampleSize} voters; groups under 3 are combined as “Other”.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {showIdeas && (
+        <article className="analytics-panel idea-performance">
+          <div className="analytics-panel-heading"><h3>{community ? 'Public idea performance' : 'Idea performance'}</h3><span>{stats.ideas.length} ideas</span></div>
+          {stats.ideas.length ? (
+            <div className="performance-list">
+              {stats.ideas.map((idea) => (
+                <div className="performance-row" key={idea._id}>
+                  <div className="performance-copy"><strong>{idea.title}</strong><span>{idea.totalVotes} total votes</span></div>
+                  <div className="performance-votes"><span className="performance-up">↑ {idea.upvotes}</span><span className="performance-down">↓ {idea.downvotes}</span></div>
+                  <button className="button button-secondary" onClick={() => onOpenIdea({ _id: idea._id })}>View stats</button>
+                </div>
+              ))}
+            </div>
+          ) : <p className="analytics-empty-copy">{community ? 'There are no public ideas to show yet.' : 'Your ideas will show up here once you’ve added them.'}</p>}
+        </article>
+      )}
+      <p className="analytics-privacy">Demographics use unique voters and are aggregated from profile information. Each vote-type breakdown needs 5+ voters; smaller groups are combined as “Other”. Individual profiles are never shown.</p>
+    </section>
+  )
+}
+
+function StatsDialog({ stats, loading, community = false, onOpenIdea, onClose }) {
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="modal stats-modal" role="dialog" aria-modal="true" aria-labelledby="stats-heading">
+        <div className="modal-topline">
+          <span className="modal-kicker"><Icon name="chart" size={15} /> IDEA ANALYTICS</span>
+          <button className="icon-button" onClick={onClose} aria-label="Close stats"><Icon name="close" /></button>
+        </div>
+        <h2 className="visually-hidden" id="stats-heading">Idea analytics</h2>
+        <StatsDashboard stats={stats} loading={loading} community={community} onOpenIdea={onOpenIdea} />
       </section>
     </div>
   )

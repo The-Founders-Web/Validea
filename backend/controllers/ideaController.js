@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import ideaModel from '../models/ideaModel.js';
+import userModel from '../models/userModel.js';
+import { buildIdeaStats } from '../utils/ideaAnalytics.js';
 import { applyVote } from '../utils/ideaVotes.js';
 
 function serializeIdea(idea, userId) {
@@ -116,6 +118,65 @@ export const getAllIdeas = async (req, res) => {
         });
     } catch (error) {
         return handleServerError(res, error, 'List ideas');
+    }
+};
+
+async function getVotersById(ideas) {
+    const voterIds = [
+        ...new Set(
+            ideas.flatMap((idea) => (idea.votes || []).map((vote) => String(vote.user))),
+        ),
+    ];
+    if (!voterIds.length) return new Map();
+
+    const voters = await userModel
+        .find({ _id: { $in: voterIds } })
+        .select('age location gender');
+    return new Map(voters.map((voter) => [String(voter._id), voter]));
+}
+
+export const getIdeaStats = async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid idea ID' });
+    }
+
+    try {
+        const idea = await ideaModel.findById(req.params.id).select('+votes');
+        if (!idea) {
+            return res.status(404).json({ message: 'Idea not found' });
+        }
+
+        const votersById = await getVotersById([idea]);
+        const stats = buildIdeaStats([idea], votersById);
+        return res.status(200).json({
+            stats: {
+                ...stats,
+                isOwner: idea.user?.equals?.(req.user._id) || String(idea.user) === String(req.user._id),
+                idea: { _id: String(idea._id), title: idea.title },
+            },
+        });
+    } catch (error) {
+        return handleServerError(res, error, 'Get idea analytics');
+    }
+};
+
+export const getMyIdeaStats = async (req, res) => {
+    try {
+        const ideas = await ideaModel.find({ user: req.user._id }).select('+votes');
+        const votersById = await getVotersById(ideas);
+        return res.status(200).json({ stats: buildIdeaStats(ideas, votersById) });
+    } catch (error) {
+        return handleServerError(res, error, 'Get dashboard analytics');
+    }
+};
+
+export const getCommunityIdeaStats = async (req, res) => {
+    try {
+        const ideas = await ideaModel.find().select('+votes');
+        const votersById = await getVotersById(ideas);
+        return res.status(200).json({ stats: buildIdeaStats(ideas, votersById) });
+    } catch (error) {
+        return handleServerError(res, error, 'Get community analytics');
     }
 };
 
