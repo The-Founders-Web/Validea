@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/$/, '')
+const API_BASE = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '')
+if (!API_BASE) {
+  throw new Error('VITE_API_URL is required. Set it in frontend/.env or your hosting provider.')
+}
 
 async function request(path, { token, ...options } = {}) {
   const headers = { ...options.headers }

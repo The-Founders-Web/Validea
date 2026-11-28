@@ -11,8 +11,4 @@ npm install
 npm run dev
 ```
 
-By default, the frontend sends API requests to `http://localhost:3000/api`. To use another API base URL, set `VITE_API_URL` in a frontend `.env` file. The value should include the API prefix, for example:
-
-```sh
-VITE_API_URL=http://localhost:3000/api
-```
+The checked-in `frontend/.env` sets `VITE_API_URL=http://localhost:3000/api` for local development. The frontend reads the API base URL exclusively from this setting. For hosting, set `VITE_API_URL` to your backend's public URL, including `/api`, in your hosting provider's build environment. Vite embeds this value at build time; `VITE_` variables are public and must not contain secrets.
