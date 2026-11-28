@@ -24,7 +24,7 @@ export const createIdea = async (req, res) => {
 // Get an idea by ID
 export const getIdeaById = async (req, res) => {
     try {
-        const { id } = req.body;
+        const { id } = req.params;
         const idea = await ideaModel.findById(id).populate('user', 'name email');
         if (!idea) {
             return res.status(404).json({ message: 'Idea not found' });
@@ -48,7 +48,8 @@ export const getAllIdeas = async (req, res) => {
 // Update an idea by ID
 export const updateIdeaById = async (req, res) => {
     try {
-        const { id, title, description } = req.body;
+        const { id } = req.params;
+        const { title, description } = req.body;
 
         const updatedIdea = await ideaModel.findByIdAndUpdate(
             id,
@@ -69,7 +70,7 @@ export const updateIdeaById = async (req, res) => {
 // Delete an idea by ID
 export const deleteIdeaById = async (req, res) => {
     try {
-        const { id } = req.body;
+        const { id } = req.params;
 
         const deletedIdea = await ideaModel.findByIdAndDelete(id);
 

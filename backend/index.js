@@ -19,7 +19,24 @@ app.use(express.json());
 import ideaRoutes from './routes/idea.js';
 import authRoutes from './routes/auth.js';
 
+// Routes
+app.use('/api/ideas', ideaRoutes);
+app.use('/api/auth', authRoutes);
 
+app.use('/health', (req, res) => {
+    res.status(200).json({ message: 'Server is healthy' });
+});
+
+// Error handling middleware
+app.use((err, req, res, next) => {
+    console.error(err.stack);
+    res.status(500).json({ message: 'Internal Server Error' });
+});
+
+// Handle 404 errors for undefined routes
+app.use((req, res) => {
+    res.status(404).json({ message: 'Route not found' });
+});
 
 
 // Define the PORT number

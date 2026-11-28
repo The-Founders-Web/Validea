@@ -11,12 +11,12 @@ router.post("/create", authenticate, createIdea);
 router.get("/all", authenticate, getAllIdeas);
 
 // Update an idea by ID
-router.put("/update", authenticate, updateIdeaById);
+router.put("/:id", authenticate, updateIdeaById);
 
 // Get an idea by ID
-router.get("/get", authenticate, getIdeaById);
+router.get("/:id", authenticate, getIdeaById);
 
 // Delete an idea by ID
-router.delete("/delete", authenticate, deleteIdeaById);
+router.delete("/:id", authenticate, deleteIdeaById);
 
 export default router;
